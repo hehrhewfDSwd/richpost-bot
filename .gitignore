@@ -1,0 +1,30 @@
+# Секреты / окружение
+.env
+.env.*
+!.env.example
+
+# База данных (не коммитим — на Railway живёт в volume)
+*.db
+*.sqlite3
+bot_users.db
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.mypy_cache/
+.pytest_cache/
+
+# IDE
+.vscode/
+.idea/
+
+# ОС
+.DS_Store
+Thumbs.db
+
+# Архивы сборки
+*.zip
