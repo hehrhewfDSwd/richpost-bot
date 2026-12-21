@@ -98,8 +98,10 @@ async def _post_rich(method: str, payload: dict, html: str) -> dict:
 
     rich = {"html": _LOCAL_SRC_RE.sub(_swap, html)}
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/{method}"
-    timeout = httpx.Timeout(180.0, connect=5.0)
-    async with httpx.AsyncClient(timeout=timeout) as client:
+    timeout = httpx.Timeout(180.0, connect=10.0)
+    # retries повторяет только неудачное подключение (TCP/TLS): запрос ещё не ушёл, дубля поста не будет
+    transport = httpx.AsyncHTTPTransport(retries=3)
+    async with httpx.AsyncClient(timeout=timeout, transport=transport) as client:
         if not media:
             resp = await client.post(url, json={**payload, "rich_message": rich})
             return resp.json()
