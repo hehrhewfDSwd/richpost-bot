@@ -25,6 +25,7 @@ import os
 from aiohttp import web
 from aiogram.types import BotCommand
 
+import kb_api
 import webapp_api
 from bot_instance import bot, dp, fsm_storage
 from config import BOT_TOKEN, OLD_BOT_TOKEN, PORT, logger
@@ -89,6 +90,7 @@ async def main():
             "webapp_dir": webapp_dir,
             "required_channel": REQUIRED_CHANNEL,
         })
+        kb_api.register(app, {"bot": bot, "webapp_dir": webapp_dir})  # API Android-клавиатуры + страница /keyboard
         web_runner = web.AppRunner(app)
         await web_runner.setup()
         site = web.TCPSite(web_runner, "0.0.0.0", int(PORT))

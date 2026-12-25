@@ -400,8 +400,15 @@ def build_app(ctx: dict) -> web.Application:
     async def index(request: web.Request):
         return web.FileResponse(f"{ctx['webapp_dir']}/index.html")
 
+    async def landing(request: web.Request):
+        return web.FileResponse(f"{ctx['webapp_dir']}/landing.html")
+
+    # Главная — лендинг со скачиванием клавиатуры; Mini App-редактор живёт на /editor.
+    # /app оставлен как алиас для старых ссылок и настроек WEBAPP_URL.
+    app.router.add_get("/", landing)
+    app.router.add_get("/editor", index)
+    app.router.add_get("/editor/", index)
     app.router.add_get("/app", index)
     app.router.add_get("/app/", index)
-    app.router.add_get("/", index)
 
     return app

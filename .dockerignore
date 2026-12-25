@@ -14,3 +14,6 @@ venv/
 .idea/
 README.md
 *.zip
+# исходники Android-клавиатуры в образ бота не нужны (APK лежит в webapp/downloads/)
+android/
+tests/

@@ -28,3 +28,14 @@ Thumbs.db
 
 # Архивы сборки
 *.zip
+
+# Android-клавиатура: временные файлы сборки (APK в webapp/downloads/ и keystore — коммитим)
+android/.tools/
+android/build/
+android/.gradle/
+android/**/build/
+android/local.properties
+
+# Ключ подписи APK никогда не коммитим (репозиторий может быть публичным)
+android/*.keystore
+android/*.jks

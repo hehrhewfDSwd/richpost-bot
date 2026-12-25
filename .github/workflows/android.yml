@@ -1,0 +1,57 @@
+name: Build keyboard APK
+
+# Пересобирает APK клавиатуры при изменении android/ и коммитит его в webapp/downloads/,
+# откуда сайт отдаёт файл на /download/richpost-keyboard.apk (Railway сам передеплоится).
+# Нужны секреты репозитория (Settings, Secrets and variables, Actions):
+#   KEYSTORE_B64  ключ подписи в base64:  base64 -w0 android/richpost-release.keystore
+#   KS_PASS       пароль от ключа
+# Подписывать нужно всегда одним и тем же ключом, иначе обновления не встанут поверх установленной версии.
+# Без секретов сборка пропускается.
+on:
+  push:
+    branches: [main]
+    paths: ["android/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+      KS_PASS: ${{ secrets.KS_PASS }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check signing secrets
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KS_PASS" ]; then
+            echo "Секреты KEYSTORE_B64 и KS_PASS не заданы, сборка APK пропущена."
+            echo "SKIP=1" >> "$GITHUB_ENV"
+          fi
+      - name: Install Android build tools
+        if: env.SKIP != '1'
+        run: sudo apt-get update && sudo apt-get install -y aapt apksigner zipalign dalvik-exchange android-sdk-platform-23 openjdk-17-jdk-headless unzip curl
+      - name: Restore signing key
+        if: env.SKIP != '1'
+        run: echo "$KEYSTORE_B64" | base64 -d > android/richpost-release.keystore
+      - name: Build
+        if: env.SKIP != '1'
+        working-directory: android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 1.6.${{ github.run_number }}
+        run: ./build_apk.sh
+      - uses: actions/upload-artifact@v4
+        if: env.SKIP != '1'
+        with:
+          name: richpost-keyboard
+          path: webapp/downloads/richpost-keyboard.apk
+      - name: Commit APK
+        if: env.SKIP != '1'
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add webapp/downloads
+          git diff --cached --quiet || (git commit -m "Keyboard APK ${{ github.run_number }} [skip ci]" && git push)

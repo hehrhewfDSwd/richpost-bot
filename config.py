@@ -61,7 +61,10 @@ NEW_BOT_USERNAME = os.getenv("NEW_BOT_USERNAME", "@richpostapp").strip()
 
 # Публичный URL Mini App (веб-редактора) — задаётся переменной окружения,
 # обычно https://<railway-домен>/app. Если не задан, кнопка в меню не показывается.
-WEBAPP_URL = os.getenv("WEBAPP_URL")
+_webapp_raw = os.getenv("WEBAPP_URL")
+# Главная страница сайта — лендинг, а Mini App-редактор живёт на /editor.
+# Если в WEBAPP_URL указан только корень сайта, кнопки бота всё равно ведут в редактор.
+WEBAPP_URL = (_webapp_raw.rstrip("/") + "/editor") if _webapp_raw and _webapp_raw.count("/") <= 2 + (1 if _webapp_raw.endswith("/") else 0) else _webapp_raw
 IMGBB_API_KEY = os.getenv("IMGBB_API_KEY")
 PORT = os.getenv("PORT")
 
@@ -73,7 +76,7 @@ ADMIN_IDS = [int(x) for x in os.getenv("ADMIN_IDS", "").replace(" ", "").split("
 # ─── Собственный файлхостинг (основной способ, сторонние хосты резервные) ───
 # PUBLIC_URL: публичный адрес сервиса на Railway, например https://post-production.up.railway.app
 # Если не задан, берём из WEBAPP_URL, отрезая /app на конце.
-PUBLIC_URL = (os.getenv("PUBLIC_URL") or (WEBAPP_URL or "").rstrip("/").removesuffix("/app")).rstrip("/")
+PUBLIC_URL = (os.getenv("PUBLIC_URL") or (WEBAPP_URL or "").rstrip("/").removesuffix("/app").removesuffix("/editor")).rstrip("/")
 # Куда складывать файлы. Лучше путь внутри Railway Volume, иначе файлы пропадут при редеплое.
 MEDIA_DIR = os.getenv("MEDIA_DIR") or os.path.join(os.path.dirname(DB_PATH) or ".", "media")
 MEDIA_TTL_DAYS = int(os.getenv("MEDIA_TTL_DAYS", "30"))
