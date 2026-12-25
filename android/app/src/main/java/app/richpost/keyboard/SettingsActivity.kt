@@ -21,6 +21,7 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONObject
 import java.io.File
 
 /** Экран настроек и мастер включения клавиатуры. Всё построено кодом, без внешних библиотек. */
@@ -173,6 +174,45 @@ class SettingsActivity : Activity() {
                     st.text = if (!ok) Api.humanError(err)
                     else if (Prefs.libLinked) "Подключено. Сохранено сообщений: ${Library.items().size}, эмодзи: ${Library.emoji().size}"
                     else "Ещё не подключено: откройте Telegram по ссылке и нажмите Start"
+                }
+            })
+        }
+
+        // ── Свой бот
+        card("Свой бот") { c ->
+            c.addView(text("По умолчанию клавиатура работает через @" + Prefs.DEFAULT_BOT + ". Можно подключить своего бота: создайте его в @BotFather, " +
+                "включите инлайн-режим командой /setinline и вставьте токен ниже. Сервер будет принимать обновления вашего бота и отвечать от его имени " +
+                "(инлайн, Business, библиотека эмодзи). На /start такой бот пишет, что он используется для клавиатуры. " +
+                "Токен хранится на сервере только для этого; кнопка «Отключить» удаляет его. " +
+                "Не подключайте бота, который уже работает у вас в другом месте: у бота может быть только один способ получения обновлений.", 12f, hintColor))
+            val st = text("Сейчас: @" + Prefs.botUsername + if (Prefs.botUsername == Prefs.DEFAULT_BOT) " (по умолчанию)" else " (свой бот)", 13f, Color.WHITE)
+            c.addView(st)
+            val field = EditText(this)
+            field.hint = "Токен бота от @BotFather"
+            field.setHintTextColor(hintColor)
+            field.setTextColor(Color.WHITE)
+            field.setSingleLine()
+            field.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            c.addView(field)
+            c.addView(button("Подключить") {
+                val tok = field.text.toString().trim()
+                if (!Regex("^\\d{6,12}:[A-Za-z0-9_-]{30,50}$").matches(tok)) { toast("Токен выглядит неверно. Формат: 123456789:AA…"); return@button }
+                st.text = "Подключаю…"
+                Api.postJson("/api/kb/custom_bot", JSONObject().put("token", Library.token()).put("bot_token", tok)) { j, err ->
+                    if (j == null) st.text = Api.humanError(err)
+                    else {
+                        Prefs.botUsername = j.optString("username", Prefs.DEFAULT_BOT)
+                        field.setText("")
+                        ClipStore.removeContaining(tok)   // токен мог попасть в историю буфера при вставке
+                        st.text = "Подключён @" + Prefs.botUsername + ". Не забудьте /setinline у бота в @BotFather"
+                    }
+                }
+            })
+            if (Prefs.botUsername != Prefs.DEFAULT_BOT) c.addView(button("Отключить и вернуть @" + Prefs.DEFAULT_BOT) {
+                st.text = "Отключаю…"
+                Api.postJson("/api/kb/custom_bot_remove", JSONObject().put("token", Library.token())) { j, err ->
+                    if (j == null) st.text = Api.humanError(err) + ". Бот не отключён"
+                    else { Prefs.botUsername = Prefs.DEFAULT_BOT; rebuild() }
                 }
             })
         }

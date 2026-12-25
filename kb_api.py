@@ -30,6 +30,7 @@ from collections import defaultdict, deque
 from aiohttp import web
 
 from config import logger
+import kb_bots
 import kb_library
 
 DRAFT_TTL_SECONDS = 15 * 60
@@ -464,6 +465,37 @@ def register(app: web.Application, ctx: dict) -> None:
         await kb_library.delete_item(uid, item_id)
         return web.json_response({"ok": True})
 
+    async def custom_bot_connect(request: web.Request):
+        """Подключить своего бота: сервер проверит токен, поставит вебхук и будет отвечать от имени бота."""
+        if limited(request, "cbot", 6):
+            return err("too_many_requests", 429)
+        try:
+            body = await request.json()
+            result = await kb_bots.connect(str(body.get("token", "")), str(body.get("bot_token", "")))
+        except kb_bots.BotError as e:
+            return err(e.code)
+        except Exception:
+            logger.exception("kb_api: custom_bot_connect")
+            return err("internal_error", 500)
+        return web.json_response({"ok": True, **result})
+
+    async def custom_bot_status(request: web.Request):
+        if limited(request, "cbotst", 30):
+            return err("too_many_requests", 429)
+        return web.json_response({"ok": True, "username": await kb_bots.status(request.query.get("token", ""))})
+
+    async def custom_bot_disconnect(request: web.Request):
+        if limited(request, "cbot", 6):
+            return err("too_many_requests", 429)
+        try:
+            body = await request.json()
+            n = await kb_bots.disconnect(str(body.get("token", "")))
+        except kb_bots.BotError as e:
+            return err(e.code)
+        except Exception:
+            return err("bad_json")
+        return web.json_response({"ok": True, "removed": n})
+
     async def version(request: web.Request):
         info = apk_info(webapp_dir)
         if not info:
@@ -487,6 +519,10 @@ def register(app: web.Application, ctx: dict) -> None:
     app.router.add_post("/api/kb/draft", draft)
     app.router.add_post("/api/kb/emoji_pack", emoji_pack)
     app.router.add_post("/api/kb/emoji_info", emoji_info)
+    app.router.add_post("/api/kb/custom_bot", custom_bot_connect)
+    app.router.add_get("/api/kb/custom_bot", custom_bot_status)
+    app.router.add_post("/api/kb/custom_bot_remove", custom_bot_disconnect)
+    kb_bots.register(app)
     app.router.add_get("/api/kb/library", library)
     app.router.add_post("/api/kb/library_delete", library_delete)
     app.router.add_get("/api/kb/emoji_thumb/{file_id}", emoji_thumb)

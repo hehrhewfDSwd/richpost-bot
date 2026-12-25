@@ -54,6 +54,9 @@ object ClipStore {
 
     fun remove(text: String) { save(load().filter { it.text != text }) }
 
+    /** Удаляет из истории записи с этим текстом (например, токен бота, который только что вставили). */
+    fun removeContaining(part: String) { if (part.isNotEmpty()) save(load().filter { !it.text.contains(part) }) }
+
     fun clearUnpinned() { save(load().filter { it.pinned }) }
 }
 

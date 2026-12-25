@@ -18,10 +18,11 @@ import html as html_lib
 import re
 
 import httpx
+from aiogram import Bot, Dispatcher
 from aiogram.types import InlineQuery
 
 from bot_instance import bot, dp
-from config import BOT_TOKEN, REQUIRED_CHANNEL, logger
+from config import BOT_TOKEN, PUBLIC_URL, REQUIRED_CHANNEL, logger
 from db import db_get_history
 from kb_api import DRAFT_CODE_RE, get_draft
 from rich_send import check_subscription
@@ -54,11 +55,11 @@ def _text_article(result_id: str, title: str, description: str, text: str) -> di
     }
 
 
-async def _answer(query_id: str, results: list[dict], button: dict | None = None, cache_time: int = 0) -> None:
+async def _answer(bot: Bot, query_id: str, results: list[dict], button: dict | None = None, cache_time: int = 0) -> None:
     payload = {"inline_query_id": query_id, "results": results, "cache_time": cache_time, "is_personal": True}
     if button:
         payload["button"] = button
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/answerInlineQuery"
+    url = f"https://api.telegram.org/bot{bot.token}/answerInlineQuery"
     async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0)) as client:
         resp = await client.post(url, json=payload)
     data = resp.json()
@@ -66,8 +67,11 @@ async def _answer(query_id: str, results: list[dict], button: dict | None = None
         logger.warning("answerInlineQuery: %s", data.get("description"))
 
 
-async def _subscribed(user) -> bool:
-    """Инлайн должен отвечать быстро: если чекер завис, пускаем пользователя, а не блокируем."""
+async def _subscribed(bot: Bot, user) -> bool:
+    """Инлайн должен отвечать быстро: если чекер завис, пускаем пользователя, а не блокируем.
+    Подписка проверяется только у основного бота; боты пользователей работают без неё."""
+    if bot.token != BOT_TOKEN:
+        return True
     try:
         return await asyncio.wait_for(
             check_subscription(bot, user.id, REQUIRED_CHANNEL, username=user.username), timeout=2.5
@@ -77,12 +81,11 @@ async def _subscribed(user) -> bool:
         return True
 
 
-@dp.inline_query()
-async def on_inline_query(q: InlineQuery):
+async def on_inline_query(q: InlineQuery, bot: Bot):
     text = (q.query or "").strip()
     try:
-        if not await _subscribed(q.from_user):
-            await _answer(q.id, [_text_article(
+        if not await _subscribed(bot, q.from_user):
+            await _answer(bot, q.id, [_text_article(
                 "subscribe", "Подпишитесь на канал",
                 f"Чтобы пользоваться ботом, подпишитесь на {REQUIRED_CHANNEL}",
                 f"Чтобы пользоваться Rich Post, подпишитесь на {REQUIRED_CHANNEL} и повторите.",
@@ -121,10 +124,18 @@ async def on_inline_query(q: InlineQuery):
                 results.append(_text_article(
                     "help", "Rich-пост из текста",
                     "Напишите текст в Markdown: **жирный**, *курсив*, # заголовок",
-                    "Rich Post: создавайте красивые посты прямо в чате. Клавиатура RichPost для Android: "
-                    "ссылка в боте @richpostapp.",
+                    "Rich Post: создавайте красивые посты прямо в чате с клавиатуры RichPost для Android"
+                    + (f": {PUBLIC_URL}" if PUBLIC_URL else "."),
                 ))
 
-        await _answer(q.id, results[:20])
+        await _answer(bot, q.id, results[:20])
     except Exception:
         logger.exception("inline_query: ошибка user_id=%s query=%r", q.from_user.id, text[:80])
+
+
+def register(d: Dispatcher) -> None:
+    """Регистрирует инлайн-обработчик в диспетчере (основной бот и боты пользователей)."""
+    d.inline_query.register(on_inline_query)
+
+
+register(dp)

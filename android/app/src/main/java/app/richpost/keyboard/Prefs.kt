@@ -6,6 +6,9 @@ import kotlin.reflect.KProperty
 
 /** Все настройки клавиатуры в одном месте. Значения по умолчанию заданы здесь же. */
 object Prefs {
+    /** Бот, через который работают инлайн, Business и библиотека, пока не подключён свой. */
+    const val DEFAULT_BOT = "richpostapp"
+
     private var sp: SharedPreferences? = null
     lateinit var appCtx: Context
 
@@ -60,7 +63,7 @@ object Prefs {
 
     // сервер
     var serverUrl by StrPref("server", "https://wwwrichpostapp.up.railway.app")
-    var botUsername by StrPref("bot", "richpostapp")
+    var botUsername by StrPref("bot", DEFAULT_BOT)
 
     // списки (JSON)
     var packs by StrPref("packs", "")           // имена паков через запятую
