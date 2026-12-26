@@ -57,11 +57,14 @@ class RichIME : InputMethodService(), KeyboardView.Listener {
     private var draftView: DraftView? = null
     private var wordsRow: LinearLayout? = null
     private var toolsWrap: LinearLayout? = null
+    private var formatWrap: LinearLayout? = null
+    private var arrowBtn: ImageView? = null
+    private var panelOpen = false
+    private var wordsHidden = false     // слова скрыты двойным пробелом до следующего набранного символа
     private var toolsScroll: HorizontalScrollView? = null
     private var composerBtn: ImageView? = null
     private val selViews = ArrayList<View>()
-    private var stripMode = 0            // 0: три слова Т9 и стрелка, 1: список кнопок и стрелка назад
-    private var autoTools = false        // кнопки открылись сами из-за выделения
+    private var stripMode = 0            // 0: слова Т9, 1: список кнопок, 2: список форматирования (карандаш)
     private var selectionActive = false
     private var forceSentenceStart = false
     private var lastShiftWasLock = false
@@ -223,17 +226,19 @@ class RichIME : InputMethodService(), KeyboardView.Listener {
         val frame = FrameLayout(this)
         frame.setBackgroundColor(theme.bg)
         val h = dp(52)
+        val match = ViewGroup.LayoutParams.MATCH_PARENT
 
-        fun arrow(): ImageView {
-            val v = Icons.tap(this, R.drawable.ic_chevron_right, theme.hint, 24, 12)
-            v.contentDescription = "Переключить: слова Т9 и кнопки"
-            v.setOnClickListener { stripMode = if (stripMode == 0) 1 else 0; autoTools = false; updateStripMode() }
+        fun sideBtn(res: Int, desc: String, color: Int, onClick: () -> Unit): ImageView {
+            val v = Icons.tap(this, res, color, 24, 12)
+            v.contentDescription = desc
+            v.setOnClickListener { guard("strip:$desc") { onClick() } }
             return v
         }
 
-        // режим 1: три слова Т9 и стрелка вправо
+        // режим 0: четыре квадратика, три слова Т9, стрелка (только когда есть слова; при открытой панели закрывает её)
         val wr = LinearLayout(this)
         wr.orientation = LinearLayout.HORIZONTAL
+        wr.addView(sideBtn(R.drawable.ic_grid, "Меню кнопок", theme.text) { stripMode = 1; updateStripMode() }, LinearLayout.LayoutParams(dp(48), match))
         for (i in 0 until 3) {
             val t = TextView(this)
             t.setGravity(Gravity.CENTER)
@@ -247,15 +252,18 @@ class RichIME : InputMethodService(), KeyboardView.Listener {
                 if (t.tag == "clip") { freshClip = null; updateSuggestions(); true } else false
             }
             sugViews.add(t)
-            wr.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            wr.addView(t, LinearLayout.LayoutParams(0, match, 1f))
         }
-        wr.addView(arrow(), LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.MATCH_PARENT))
+        val arrow = sideBtn(R.drawable.ic_chevron_right, "Убрать слова, показать кнопки / закрыть панель", theme.hint) { onArrow() }
+        arrowBtn = arrow
+        wr.addView(arrow, LinearLayout.LayoutParams(dp(48), match))
         wordsRow = wr
-        frame.addView(wr, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h))
+        frame.addView(wr, FrameLayout.LayoutParams(match, h))
 
-        // режим 2: прокручиваемый список кнопок и стрелка «назад к словам»
+        // режим 1: назад + прокручиваемый список кнопок
         val tw = LinearLayout(this)
         tw.orientation = LinearLayout.HORIZONTAL
+        tw.addView(sideBtn(R.drawable.ic_chevron_left, "Назад к словам", theme.text) { stripMode = 0; updateStripMode() }, LinearLayout.LayoutParams(dp(48), match))
         val sc = HorizontalScrollView(this)
         sc.isHorizontalScrollBarEnabled = false
         sc.overScrollMode = View.OVER_SCROLL_NEVER
@@ -267,7 +275,7 @@ class RichIME : InputMethodService(), KeyboardView.Listener {
             val v = Icons.tap(this, res, theme.text, 26, 13)
             v.contentDescription = desc
             v.setOnClickListener { guard("button:$desc") { action() } }
-            row.addView(v, LinearLayout.LayoutParams(dp(52), ViewGroup.LayoutParams.MATCH_PARENT))
+            row.addView(v, LinearLayout.LayoutParams(dp(52), match))
             if (selection) selViews.add(v)
             return v
         }
@@ -277,7 +285,7 @@ class RichIME : InputMethodService(), KeyboardView.Listener {
         tool(R.drawable.ic_clipboard, "Буфер обмена") { openPanel("clip") }
         tool(R.drawable.ic_paste, "Вставить") { pasteClip() }
         tool(R.drawable.ic_select, "Выделить всё") { selectAllField() }
-        tool(R.drawable.ic_pen, "Формат и копирование") { openPanel("format") }
+        tool(R.drawable.ic_pen, "Форматирование") { stripMode = 2; updateStripMode() }
         tool(R.drawable.ic_bolt, "Быстрые фразы") { openPanel("snip") }
         tool(R.drawable.ic_smile, "Эмодзи") { openPanel("emoji") }
         tool(R.drawable.ic_gem, "Премиум-эмодзи") { openPanel("premium") }
@@ -285,13 +293,55 @@ class RichIME : InputMethodService(), KeyboardView.Listener {
         tool(R.drawable.ic_sliders, "Настройки") { openPanel("settings") }
         sc.addView(row)
         toolsScroll = sc
-        tw.addView(sc, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-        tw.addView(arrow(), LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.MATCH_PARENT))
+        tw.addView(sc, LinearLayout.LayoutParams(0, match, 1f))
         tw.visibility = View.GONE
         toolsWrap = tw
-        frame.addView(tw, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h))
+        frame.addView(tw, FrameLayout.LayoutParams(match, h))
         for (v in selViews) v.visibility = if (selectionActive) View.VISIBLE else View.GONE
+
+        // режим 2: назад (к кнопкам) + прокручиваемый список форматирования
+        val fw = LinearLayout(this)
+        fw.orientation = LinearLayout.HORIZONTAL
+        fw.addView(sideBtn(R.drawable.ic_chevron_left, "Назад к кнопкам", theme.text) { stripMode = 1; updateStripMode() }, LinearLayout.LayoutParams(dp(48), match))
+        val fsc = HorizontalScrollView(this)
+        fsc.isHorizontalScrollBarEnabled = false
+        fsc.overScrollMode = View.OVER_SCROLL_NEVER
+        val frow = LinearLayout(this)
+        frow.orientation = LinearLayout.HORIZONTAL
+        frow.setGravity(Gravity.CENTER_VERTICAL)
+        fun fmt(label: String, style: Int = Typeface.NORMAL, flags: Int = 0, action: () -> Unit) {
+            val c = chip(this, label, theme, false, 18f) { guard("format:$label") { action() } }
+            c.setTypeface(null, style)
+            c.paintFlags = c.paintFlags or flags
+            c.setPadding(dp(16), dp(8), dp(16), dp(8))
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40))
+            lp.setMargins(dp(3), 0, dp(3), 0)
+            frow.addView(c, lp)
+        }
+        // разметка Telegram (в композере то же самое делают стили черновика)
+        fmt("B", Typeface.BOLD) { if (composing) { draft.toggle("b"); draftChanged() } else wrapSelection("**", "**") }
+        fmt("I", Typeface.ITALIC) { if (composing) { draft.toggle("i"); draftChanged() } else wrapSelection("__", "__") }
+        fmt("S", 0, android.graphics.Paint.STRIKE_THRU_TEXT_FLAG) { if (composing) { draft.toggle("s"); draftChanged() } else wrapSelection("~~", "~~") }
+        fmt("||") { if (composing) { draft.toggle("sp"); draftChanged() } else wrapSelection("||", "||") }
+        fmt("</>") { if (composing) { draft.toggle("c"); draftChanged() } else wrapSelection("`", "`") }
+        fmt("```") { wrapSelection("```\n", "\n```") }
+        // стили Unicode (работают везде)
+        for ((name, fn) in UnicodeStyles.styles) fmt(name.substringBefore(' ')) { styleSelection(fn) }
+        fsc.addView(frow)
+        fw.addView(fsc, LinearLayout.LayoutParams(0, match, 1f))
+        val more = sideBtn(R.drawable.ic_copy, "Копирование и ещё", theme.text) { openPanel("format") }
+        fw.addView(more, LinearLayout.LayoutParams(dp(48), match))
+        fw.visibility = View.GONE
+        formatWrap = fw
+        frame.addView(fw, FrameLayout.LayoutParams(match, h))
         return frame
+    }
+
+    /** Стрелка справа: при открытой панели закрывает её, иначе убирает слова и показывает кнопки. */
+    private fun onArrow() {
+        if (panelOpen) { closePanel(); return }
+        stripMode = 1
+        updateStripMode()
     }
 
     private fun clipIsFresh() = freshClip != null && !sensitive && System.currentTimeMillis() - freshClipAt < 60000
@@ -306,18 +356,19 @@ class RichIME : InputMethodService(), KeyboardView.Listener {
     private fun updateStripMode() {
         wordsRow?.visibility = if (stripMode == 0) View.VISIBLE else View.GONE
         toolsWrap?.visibility = if (stripMode == 1) View.VISIBLE else View.GONE
+        formatWrap?.visibility = if (stripMode == 2) View.VISIBLE else View.GONE
+        // стрелка нужна, только когда есть что убирать; при открытой панели она закрывает панель
+        val hasWords = !wordsHidden && (suggestions.any { it.isNotEmpty() } || sugViews.any { it.tag == "clip" })
+        arrowBtn?.visibility = if (panelOpen || hasWords) View.VISIBLE else View.GONE
         composerBtn?.setColorFilter(if (composing) theme.accent else theme.text, PorterDuff.Mode.SRC_IN)
     }
 
-    /** Выделение текста: открываем кнопки с действиями над выделением; снялось — возвращаем слова Т9. */
+    /** Выделение текста: в списке кнопок появляются действия над выделением. Режим строки сам не меняется. */
     private fun setSelectionUi(has: Boolean) {
         if (has == selectionActive) return
         selectionActive = has
         for (v in selViews) v.visibility = if (has) View.VISIBLE else View.GONE
-        if (has) {
-            if (stripMode == 0) { stripMode = 1; autoTools = true }
-            toolsScroll?.scrollTo(0, 0)
-        } else if (autoTools) { stripMode = 0; autoTools = false }
+        if (has) toolsScroll?.scrollTo(0, 0)
         updateStripMode()
     }
 
@@ -443,15 +494,19 @@ class RichIME : InputMethodService(), KeyboardView.Listener {
         val h = panelHeight()
         b.removeAllViews()
         b.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h))
+        panelOpen = true
+        updateStripMode()
     }
 
     fun closePanel() {
         val b = body ?: return
         val k = kb ?: return
-        if (k.parent === b) return
+        panelOpen = false
+        if (k.parent === b) { updateStripMode(); return }
         b.removeAllViews()
         b.addView(k, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         if (needRebuild) setInputView(onCreateInputView())
+        updateStripMode()
     }
 
     /** Применяет изменения из быстрых настроек сразу, не закрывая панель. */
@@ -548,6 +603,7 @@ class RichIME : InputMethodService(), KeyboardView.Listener {
         lastCorrection = null
         lastGlide = null
         forceSentenceStart = false
+        wordsHidden = false
         val ch = text[0]
         val sep = !(text.length > 1 || ch.isLetterOrDigit() || ch == '\'' || ch == '’')
         if (sep) {
@@ -565,11 +621,11 @@ class RichIME : InputMethodService(), KeyboardView.Listener {
         val now = System.currentTimeMillis()
         val quick = before.length >= 2 && before.endsWith(" ") && now - lastSpaceAt < 450 && before[before.length - 2].isLetterOrDigit()
         if (quick && Prefs.doubleSpace && !sensitive) {
-            deleteBefore(1); commit(". "); lastSpaceAt = 0; scheduleUpdate(); return
+            deleteBefore(1); commit(". "); lastSpaceAt = 0; wordsHidden = true; scheduleUpdate(); return
         }
         if (quick) {
             // двойной пробел без точки: строка подсказок начинается заново
-            lastGlide = null; glideAlts = emptyList(); forceSentenceStart = true
+            lastGlide = null; glideAlts = emptyList(); forceSentenceStart = true; wordsHidden = true
         }
         wordEnd(before)
         commit(" ")
@@ -589,6 +645,7 @@ class RichIME : InputMethodService(), KeyboardView.Listener {
             return
         }
         forceSentenceStart = false
+        wordsHidden = false
         val lc = lastCorrection
         if (lc != null) {
             lastCorrection = null
@@ -768,7 +825,9 @@ class RichIME : InputMethodService(), KeyboardView.Listener {
         suggestions = emptyList()
         val letters = layoutId == "ru" || layoutId == "en"
         var typing = false
-        if (lastGlide != null) {
+        if (wordsHidden) {
+            // слова убраны двойным пробелом: до следующего набранного символа
+        } else if (lastGlide != null) {
             suggestions = glideAlts
         } else if (Prefs.suggestions && letters && !(sensitive && !composing) && !(numericField && !composing)) {
             val before = textBefore(200)
@@ -780,7 +839,7 @@ class RichIME : InputMethodService(), KeyboardView.Listener {
             suggestions = list
         }
         // только что скопированное: по центру, пока вы не набираете слово
-        val clipSlot = !typing && lastGlide == null && clipIsFresh()
+        val clipSlot = !wordsHidden && !typing && lastGlide == null && clipIsFresh()
         for ((i, v) in sugViews.withIndex()) {
             if (clipSlot && i == 1) {
                 val c = freshClip!!

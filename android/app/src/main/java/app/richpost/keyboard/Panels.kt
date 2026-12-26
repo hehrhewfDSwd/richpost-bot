@@ -15,13 +15,14 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 /** Общая рамка панели: заголовок + кнопка «ABC» (назад к клавишам) + содержимое. */
-abstract class PanelBase(protected val ime: RichIME, title: String) : LinearLayout(ime) {
+abstract class PanelBase(protected val ime: RichIME, title: String, showHeader: Boolean = true) : LinearLayout(ime) {
     protected val th: KbTheme = ime.theme
     protected val content = LinearLayout(ime)
 
     init {
         orientation = VERTICAL
         setBackgroundColor(th.bg)
+        if (showHeader) {
         val head = LinearLayout(ime)
         head.orientation = HORIZONTAL
         head.setGravity(Gravity.CENTER_VERTICAL)
@@ -33,6 +34,7 @@ abstract class PanelBase(protected val ime: RichIME, title: String) : LinearLayo
         back.setPadding(ime.dp(20), ime.dp(12), ime.dp(20), ime.dp(12))
         head.addView(back)
         addView(head, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
         content.orientation = VERTICAL
         addView(content, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
     }
@@ -40,7 +42,7 @@ abstract class PanelBase(protected val ime: RichIME, title: String) : LinearLayo
 
 // ───────────────────────── эмодзи (обычные + премиум) ─────────────────────────
 
-class EmojiPanel(ime: RichIME) : PanelBase(ime, "Эмодзи") {
+class EmojiPanel(ime: RichIME) : PanelBase(ime, "Эмодзи", false) {
     private class Cell(val text: String, val id: String? = null, val thumb: String? = null)
 
     private val grid = GridView(ime)
@@ -76,7 +78,7 @@ class EmojiPanel(ime: RichIME) : PanelBase(ime, "Эмодзи") {
         status.setPadding(ime.dp(12), 0, ime.dp(12), 0)
         content.addView(status)
 
-        grid.numColumns = 8
+        grid.numColumns = 7
         grid.stretchMode = GridView.STRETCH_COLUMN_WIDTH
         grid.selector = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
         grid.adapter = object : BaseAdapter() {
@@ -118,22 +120,34 @@ class EmojiPanel(ime: RichIME) : PanelBase(ime, "Эмодзи") {
             override fun onScrollStateChanged(v: android.widget.AbsListView?, state: Int) {}
             override fun onScroll(v: android.widget.AbsListView, first: Int, visible: Int, total: Int) {
                 val c = v.getChildAt(0) ?: return
-                val y = (first / 8) * c.height - c.top
+                val y = (first / 7) * c.height - c.top
                 val dy = y - lastY
                 if (y <= 0) setTabs(true) else if (dy > 10) setTabs(false) else if (dy < -10) setTabs(true)
                 lastY = y
             }
         })
-        content.addView(grid, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        val bottom = LinearLayout(ime)
-        bottom.setGravity(Gravity.END)
-        bottom.setPadding(ime.dp(8), ime.dp(2), ime.dp(8), ime.dp(4))
-        val bs = Icons.tap(ime, R.drawable.ic_x, th.text, 24, 12)
+        // сетка эмодзи и справа высокая кнопка стирания (удержание повторяет)
+        val area = FrameLayout(ime)
+        grid.setPadding(0, 0, ime.dp(66), 0)
+        area.addView(grid, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val bs = Icons.tap(ime, R.drawable.ic_backspace, th.text, 26, 15)
         bs.contentDescription = "Стереть"
         bs.background = roundBg(th.key, ime.dp(14).toFloat())
-        bs.setOnClickListener { ime.backspaceOnce() }
-        bottom.addView(bs)
-        content.addView(bottom, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val repeat = object : Runnable {
+            override fun run() { ime.backspaceOnce(); bs.postDelayed(this, 60) }
+        }
+        bs.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { v.isPressed = true; ime.backspaceOnce(); v.postDelayed(repeat, 380) }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> { v.isPressed = false; v.removeCallbacks(repeat) }
+            }
+            true
+        }
+        val lp = FrameLayout.LayoutParams(ime.dp(56), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)
+        lp.setMargins(0, ime.dp(4), ime.dp(6), ime.dp(6))
+        bs.layoutParams = lp
+        area.addView(bs)
+        content.addView(area, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         selectTab(0)
     }
 
